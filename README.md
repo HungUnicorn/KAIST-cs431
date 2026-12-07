@@ -2,6 +2,14 @@
 
 Based on the curriculum of [KAIST CS431 (Concurrent Programming)](https://github.com/kaist-cp/cs431), this repository demonstrates hands-on expertise in multithreading, hardware memory models, and concurrent memory management.
 
+## Verifying Understanding
+
+See `CONCEPT_CHECK.md` inside each module (starting with [`homework/src/hello_server/CONCEPT_CHECK.md`](./homework/src/hello_server/CONCEPT_CHECK.md)) for a curated set of **True/False + Why?** questions covering key concurrency concepts.
+
+**How to use it:**
+1. Pick a section and answer each question yourself (**True/False** plus a brief explanation of **why**).
+2. Answers are intentionally omitted so you can't accidentally peek—paste your answers (along with the questions) to an LLM and ask it to verify and critique your reasoning.
+
 ## Learning Schedule
 
 | Week | Focus Area | Core Topics & Implementations | Real-World Popularity |
