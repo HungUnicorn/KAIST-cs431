@@ -116,10 +116,10 @@ impl<T: Ord> ConcurrentSet<T> for OptimisticFineGrainedListSet<T> {
     fn contains(&self, key: &T) -> bool {
         let guard = pin();
         loop {
-            if let Ok((found, cursor)) = self.find(key, &guard) {
-                if cursor.prev.finish() {
-                    return found;
-                }
+            if let Ok((found, cursor)) = self.find(key, &guard)
+                && cursor.prev.finish()
+            {
+                return found;
             }
         }
     }

@@ -4,7 +4,7 @@ use core::fmt::Debug;
 use core::mem::{self, ManuallyDrop};
 use core::sync::atomic::Ordering::*;
 
-use crossbeam_epoch::{Atomic, Guard, Owned, Shared};
+use crossbeam_epoch::{Atomic, Guard, Owned, Shared, unprotected};
 
 /// Growable array of `Atomic<T>`.
 ///
@@ -132,6 +132,8 @@ pub struct GrowableArray<T> {
 }
 
 const SEGMENT_LOGSIZE: usize = 10;
+const SEGMENT_INDEX_MASK: usize = (1 << SEGMENT_LOGSIZE) - 1;
+const LEAF_HEIGHT: usize = 1;
 
 /// A fixed size array of atomic pointers to other `Segment<T>` or `T`.
 ///
@@ -165,7 +167,17 @@ impl<T> Segment<T> {
     /// - `self` must actually have height `height`.
     /// - There should be no other references to possible children segments.
     unsafe fn deallocate(self, height: usize) {
-        todo!()
+        if height == LEAF_HEIGHT {
+            return;
+        }
+        let guard = unsafe { unprotected() };
+        for child in unsafe { self.children.iter() } {
+            let child = child.load(Relaxed, guard);
+            if !child.is_null() {
+                let child = unsafe { *child.into_owned().into_box() };
+                unsafe { child.deallocate(height - 1) };
+            }
+        }
     }
 }
 
@@ -178,7 +190,15 @@ impl<T> Debug for Segment<T> {
 impl<T> Drop for GrowableArray<T> {
     /// Deallocate segments, but not the individual elements.
     fn drop(&mut self) {
-        todo!()
+        let guard = unsafe { unprotected() };
+        let root = self.root.load(Relaxed, guard);
+        if root.is_null() {
+            return;
+        }
+        let height = root.tag();
+        // SAFETY: `&mut self` guarantees no other thread is using the segments.
+        let root = unsafe { *root.with_tag(0).into_owned().into_box() };
+        unsafe { root.deallocate(height) };
     }
 }
 
@@ -199,6 +219,66 @@ impl<T> GrowableArray<T> {
     /// Returns the reference to the `Atomic` pointer at `index`. Allocates new segments if
     /// necessary.
     pub fn get<'g>(&self, index: usize, guard: &'g Guard) -> &'g Atomic<T> {
-        todo!()
+        let root = self.grow_to_fit(Self::required_height(index), guard);
+        let mut segment = root.with_tag(0);
+
+        for level in (LEAF_HEIGHT..root.tag()).rev() {
+            // SAFETY: segments above the leaf level are inner segments and are never freed while
+            // the array is alive.
+            let slot = unsafe { &segment.deref().children[Self::slot_at_level(index, level)] };
+            segment = Self::load_or_create_segment(slot, guard);
+        }
+
+        // SAFETY: after descending `height - 1` levels, `segment` is a leaf segment.
+        unsafe { &segment.deref().elements[Self::slot_at_level(index, 0)] }
+    }
+
+    fn required_height(index: usize) -> usize {
+        let significant_bits = (usize::BITS - index.leading_zeros()) as usize;
+        significant_bits.div_ceil(SEGMENT_LOGSIZE).max(LEAF_HEIGHT)
+    }
+
+    fn slot_at_level(index: usize, level: usize) -> usize {
+        (index >> (level * SEGMENT_LOGSIZE)) & SEGMENT_INDEX_MASK
+    }
+
+    fn grow_to_fit<'g>(&self, required_height: usize, guard: &'g Guard) -> Shared<'g, Segment<T>> {
+        let mut root = self.root.load(SeqCst, guard);
+        while root.tag() < required_height {
+            let taller_root = if root.is_null() {
+                Segment::new().with_tag(required_height)
+            } else {
+                Self::new_root_above(root)
+            };
+            root = match self
+                .root
+                .compare_exchange(root, taller_root, SeqCst, SeqCst, guard)
+            {
+                Ok(installed) => installed,
+                Err(lost_race) => lost_race.current,
+            };
+        }
+        root
+    }
+
+    fn new_root_above(old_root: Shared<'_, Segment<T>>) -> Owned<Segment<T>> {
+        let new_root = Segment::new();
+        // SAFETY: a root taller than the leaf level is an inner segment.
+        unsafe { new_root.children[0].store(old_root.with_tag(0), SeqCst) };
+        new_root.with_tag(old_root.tag() + 1)
+    }
+
+    fn load_or_create_segment<'g>(
+        slot: &Atomic<Segment<T>>,
+        guard: &'g Guard,
+    ) -> Shared<'g, Segment<T>> {
+        let existing = slot.load(SeqCst, guard);
+        if !existing.is_null() {
+            return existing;
+        }
+        match slot.compare_exchange(Shared::null(), Segment::new(), SeqCst, SeqCst, guard) {
+            Ok(created) => created,
+            Err(lost_race) => lost_race.current,
+        }
     }
 }
