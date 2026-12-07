@@ -9,6 +9,12 @@ use crossbeam_channel::{Sender, unbounded};
 
 struct Job(Box<dyn FnOnce() + Send + 'static>);
 
+impl Job {
+    fn run(self) {
+        (self.0)();
+    }
+}
+
 #[derive(Debug)]
 struct Worker {
     _id: usize,
@@ -89,7 +95,7 @@ impl ThreadPool {
 
             let thread = thread::spawn(move || {
                 while let Ok(job) = receiver.recv() {
-                    job.0();
+                    job.run();
                     pool_inner.finish_job();
                 }
             });
