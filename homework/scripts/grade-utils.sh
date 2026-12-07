@@ -61,8 +61,8 @@ export -f run_linters
 cargo_asan() {
     local SUBCOMMAND=$1; shift
     local TARGET_TRIPLE=$(rustc -vV | sed -n 's|host: ||p')
+    # To also detect leaks, set ASAN_OPTIONS="detect_leaks=1" (unsupported on macOS).
     RUSTFLAGS="-Z sanitizer=address" \
-        # ASAN_OPTIONS="detect_leaks=1" \
         RUSTDOCFLAGS="-Z sanitizer=address" \
         cargo +$RUST_NIGHTLY $SUBCOMMAND -Z build-std --target $TARGET_TRIPLE "$@"
 }
