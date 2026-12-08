@@ -28,7 +28,7 @@ self.is_canceled.store(true, Ordering::Release);  // 2. set flag second
 #### Q2. Why `is_canceled` is `AtomicBool` (and `cancel` takes `&self`)
 **Context:** `CancellableTcpListener` stores `is_canceled: AtomicBool` and `cancel(&self)` takes a shared reference `&self` instead of `&mut self`.
 
-**True or False:** We could replace `is_canceled: AtomicBool` with a plain `bool` and change `cancel(&mut self)` without breaking how the server uses `CancellableTcpListener` across threads. **Why?**
+**True or False:** Changing `cancel(&self)` to `cancel(&mut self)` would prevent sharing a `CancellableTcpListener` across two threads (e.g., via `Arc`) so one thread can call `cancel()` while another loops on `incoming()`. **Why?**
 
 ---
 
@@ -88,7 +88,7 @@ pub fn get_or_insert_with<F: FnOnce(K) -> V>(&self, key: K, f: F) -> V {
 ```
 Thread A calls `get_or_insert_with("key1", slow_fn1)` (takes 5 seconds) while Thread B concurrently calls `get_or_insert_with("key2", slow_fn2)`.
 
-**True or False:** Because `self.inner.lock()` locks the `HashMap`, Thread B is blocked for 5 seconds until Thread A finishes `slow_fn1("key1")`. **Why?**
+**True or False:** Even though `self.inner` is wrapped in a `Mutex`, `slow_fn1("key1")` and `slow_fn2("key2")` can run in parallel at the same time. **Why?**
 
 ---
 

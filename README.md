@@ -4,7 +4,9 @@ Based on the curriculum of [KAIST CS431 (Concurrent Programming)](https://github
 
 ## Verifying Understanding
 
-See `CONCEPT_CHECK.md` inside each module (starting with [`homework/src/hello_server/CONCEPT_CHECK.md`](./homework/src/hello_server/CONCEPT_CHECK.md)) for a curated set of **True/False + Why?** questions covering key concurrency concepts.
+See the `CONCEPT_CHECK` files for curated **True/False + Why?** questions:
+- [`homework/src/hello_server/CONCEPT_CHECK.md`](./homework/src/hello_server/CONCEPT_CHECK.md) (Weeks 1 & 3)
+- [`homework/src/arc_CONCEPT_CHECK.md`](./homework/src/arc_CONCEPT_CHECK.md) (Week 7)
 
 **How to use it:**
 1. Pick a section and answer each question yourself (**True/False** plus a brief explanation of **why**).
