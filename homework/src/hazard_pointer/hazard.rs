@@ -23,7 +23,9 @@ impl Shield {
 
     /// Store `pointer` to the hazard slot.
     pub fn set<T>(&self, pointer: *mut T) {
-        todo!()
+        // SAFETY: `self.slot` points to a valid `HazardSlot` owned by this `Shield`.
+        let slot = unsafe { self.slot.as_ref() };
+        slot.hazard.store(pointer.cast(), Ordering::SeqCst);
     }
 
     /// Clear the hazard slot.
@@ -36,7 +38,12 @@ impl Shield {
     /// For a pointer `p`, if "`src` still pointing to `pointer`" implies that `p` is not retired,
     /// then `Ok(())` means that shields set to `p` are validated.
     pub fn validate<T>(pointer: *mut T, src: &AtomicPtr<T>) -> Result<(), *mut T> {
-        todo!()
+        let current = src.load(Ordering::SeqCst);
+        if current == pointer {
+            Ok(())
+        } else {
+            Err(current)
+        }
     }
 
     /// Try protecting `pointer` obtained from `src`. If not, returns the current value.
@@ -71,7 +78,11 @@ impl Default for Shield {
 impl Drop for Shield {
     /// Clear and release the ownership of the hazard slot.
     fn drop(&mut self) {
-        todo!()
+        self.clear();
+        // SAFETY: `self.slot` points to a valid `HazardSlot` owned by this `Shield`.
+        unsafe { self.slot.as_ref() }
+            .active
+            .store(false, Ordering::SeqCst);
     }
 }
 
@@ -105,7 +116,11 @@ struct HazardSlot {
 
 impl HazardSlot {
     fn new() -> Self {
-        todo!()
+        Self {
+            active: AtomicBool::new(true),
+            hazard: AtomicPtr::new(ptr::null_mut()),
+            next: ptr::null(),
+        }
     }
 }
 
@@ -129,17 +144,58 @@ impl HazardBag {
     /// Acquires a slot in the hazard set, either by recycling an inactive slot or allocating a new
     /// slot.
     fn acquire_slot(&self) -> &HazardSlot {
-        todo!()
+        if let Some(slot) = self.try_acquire_inactive() {
+            return slot;
+        }
+
+        let new_slot = Box::into_raw(Box::new(HazardSlot::new()));
+        let mut head = self.head.load(Ordering::SeqCst);
+        loop {
+            // SAFETY: `new_slot` is not yet published to other threads, so we have exclusive
+            // access.
+            unsafe { (*new_slot).next = head };
+            match self
+                .head
+                .compare_exchange(head, new_slot, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return unsafe { &*new_slot },
+                Err(curr) => head = curr,
+            }
+        }
     }
 
     /// Find an inactive slot and activate it.
     fn try_acquire_inactive(&self) -> Option<&HazardSlot> {
-        todo!()
+        let mut curr: *const HazardSlot = self.head.load(Ordering::SeqCst);
+        while !curr.is_null() {
+            // SAFETY: Slots in HazardBag are never freed until HazardBag::drop.
+            let slot = unsafe { &*curr };
+            if !slot.active.load(Ordering::SeqCst)
+                && slot
+                    .active
+                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+            {
+                return Some(slot);
+            }
+            curr = slot.next;
+        }
+        None
     }
 
     /// Returns all the hazards in the set.
     pub fn all_hazards(&self) -> HashSet<*mut ()> {
-        todo!()
+        let mut hazards = HashSet::new();
+        let mut curr: *const HazardSlot = self.head.load(Ordering::SeqCst);
+        while !curr.is_null() {
+            let slot = unsafe { &*curr };
+            let ptr = slot.hazard.load(Ordering::SeqCst);
+            if !ptr.is_null() {
+                hazards.insert(ptr);
+            }
+            curr = slot.next;
+        }
+        hazards
     }
 }
 
@@ -152,7 +208,13 @@ impl Default for HazardBag {
 impl Drop for HazardBag {
     /// Frees all slots.
     fn drop(&mut self) {
-        todo!()
+        let mut curr = self.head.load(Ordering::SeqCst);
+        while !curr.is_null() {
+            // SAFETY: `&mut self` guarantees exclusive access; every node was allocated with
+            // `Box::into_raw`.
+            let slot = unsafe { Box::from_raw(curr) };
+            curr = slot.next.cast_mut();
+        }
     }
 }
 
